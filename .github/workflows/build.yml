@@ -114,10 +114,9 @@ jobs:
       - name: Download test (YouTube may block cloud servers)
         continue-on-error: true
         run: |
-          dist/Eman/_internal/bin/yt-dlp.exe --no-playlist --js-runtimes "deno:$PWD\dist\Eman\_internal\bin\deno.exe" `
-            --ffmpeg-location "$PWD\dist\Eman\_internal\bin" -f "bv*[height<=360]+ba/b" --merge-output-format mp4 `
-            -o dltest.%(ext)s "https://www.youtube.com/watch?v=jNQXAC9IVRw"
-          Get-ChildItem dltest.* | Format-Table Name, Length
+          Start-Process dist/Eman/Eman.exe -ArgumentList '--dltest', 'https://www.youtube.com/watch?v=LXb3EKWsInQ', "$PWD\dltest.txt" -Wait
+          Get-Content dltest.txt
+          Get-ChildItem "$([Environment]::GetFolderPath('MyVideos'))\Eman" -ErrorAction SilentlyContinue | Format-Table Name, Length
 
       - name: Installer
         run: |

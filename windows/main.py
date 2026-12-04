@@ -46,6 +46,26 @@ def selftest(out: str) -> int:
     return 0 if ok else 1
 
 
+def dltest(url: str, out: str) -> int:
+    """يجرّب التحميل بنفس كود التطبيق، ويتأكد إن اختيار 4K يجيب 2160"""
+    import json
+    from eman import downloader
+
+    lines = []
+    r = winsys.run_hidden(downloader._common() + ["--simulate", "-f", downloader.format_for(2160),
+                                                  "--print", "%(height)s %(vcodec)s %(format_id)s", url], timeout=300)
+    lines.append("4K choice: " + (r.stdout.decode("utf-8", "replace").strip() or r.stderr.decode("utf-8", "replace")[-400:]))
+    ev, res = threading.Event(), {}
+    d = downloader.Download({"url": url, "title": "test"}, False, 360, True,
+                            lambda p, *_: lines.append(f"progress {p:.0f}") if p in (0, 100) else None,
+                            lambda r2: (res.update(r2), ev.set()))
+    d.start()
+    ev.wait(900)
+    lines.append("download: " + json.dumps(res, ensure_ascii=False))
+    Path(out).write_text("\n".join(lines), encoding="utf-8")
+    return 0 if res.get("ok") else 1
+
+
 def gui(smoke: str | None = None) -> int:
     import webview
 
@@ -109,6 +129,8 @@ def main() -> int:
             ok = winsys.csp_clear()
             winsys.remove_task()
             return 0 if ok else 1
+        if a[:1] == ["--dltest"] and len(a) > 2:
+            return dltest(a[1], a[2])
         if a[:1] == ["--smoke"]:
             return gui(smoke=a[1] if len(a) > 1 else "smoke.txt")
         return gui()
