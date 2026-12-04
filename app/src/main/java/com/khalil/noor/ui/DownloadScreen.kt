@@ -204,7 +204,17 @@ private fun ChooseCard(info: MediaInfo, onDownload: (Choice) -> Unit) {
     var height by rememberSaveable(info.url) {
         mutableIntStateOf(heights.firstOrNull { it <= 1080 } ?: heights.firstOrNull() ?: 0)
     }
+    // لما توصل الجودات المتوفرة فعلاً، نتأكد إن المختارة موجودة
+    androidx.compose.runtime.LaunchedEffect(heights) {
+        if (heights.isNotEmpty() && height !in heights) height = heights.firstOrNull { it <= 1080 } ?: heights.first()
+    }
     var mp3 by rememberSaveable(info.url) { mutableStateOf(true) }
+    val chosenSize = when {
+        audio -> if (mp3) info.mp3Size else info.m4aSize
+        heights.isEmpty() -> info.bestSize
+        else -> info.sizes[height] ?: 0L
+    }
+    fun withSize(label: String, b: Long?) = if (info.sized && (b ?: 0) > 0) "$label · ${fmtSize(b!!)}" else label
 
     Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -227,14 +237,22 @@ private fun ChooseCard(info: MediaInfo, onDownload: (Choice) -> Unit) {
                     } else {
                         heights.forEach { h ->
                             FilterChip(selected = height == h, onClick = { height = h },
-                                label = { Text(qualityLabel(h)) })
+                                label = { Text(withSize(qualityLabel(h), info.sizes[h])) })
                         }
                     }
                 } else {
-                    FilterChip(selected = mp3, onClick = { mp3 = true }, label = { Text("MP3 · يشتغل في كل مكان") })
-                    FilterChip(selected = !mp3, onClick = { mp3 = false }, label = { Text("M4A · أسرع") })
+                    FilterChip(selected = mp3, onClick = { mp3 = true }, label = { Text(withSize("MP3 · يشتغل في كل مكان", info.mp3Size)) })
+                    FilterChip(selected = !mp3, onClick = { mp3 = false }, label = { Text(withSize("M4A · أسرع", info.m4aSize)) })
                 }
             }
+            Text(
+                when {
+                    !info.sized -> "يحسب حجم التحميل…"
+                    chosenSize > 0 -> "حجم التحميل تقريباً: ${fmtSize(chosenSize)}"
+                    else -> ""
+                },
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            )
             if (!audio && height > 1080 && heights.isNotEmpty()) {
                 Text(
                     "ملفات 2K و4K كبيرة وتاخذ وقت أطول. لو الفيديو ما فيه هالجودة ينزل بأعلى جودة متوفرة.",
@@ -261,6 +279,12 @@ private fun ProgressCard(s: DlState.Downloading) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("${s.progress.toInt()}٪", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(10.dp))
+            val total = Downloader.totalFromLine(s.line)
+            if (total > 0) {
+                Text("${fmtSize((total * s.progress / 100f).toLong())} من ${fmtSize(total)}",
+                    style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(8.dp))
+            }
             if (s.eta > 0) Text("باقي ${duration(s.eta.toInt())}", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { Downloader.cancel() }) { Text("إلغاء") }
@@ -279,7 +303,8 @@ private fun DoneCard(s: DlState.Done) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("تم التحميل ✓", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(s.info.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (s.audio) "محفوظ في الموسيقى ← Music/Eman" else "محفوظ في الاستوديو ← Movies/Eman",
+            Text((if (s.audio) "محفوظ في الموسيقى ← Music/Eman" else "محفوظ في الاستوديو ← Movies/Eman") +
+                (if (s.size > 0) " · ${fmtSize(s.size)}" else ""),
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = {
@@ -309,6 +334,18 @@ private fun ErrorCard(msg: String) {
         Text(msg, modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onErrorContainer,
             style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** 1536000000 → "١٫٤ جيجا"، 52428800 → "٥٠ ميجا" */
+fun fmtSize(b: Long): String {
+    if (b <= 0) return ""
+    val mb = b / 1048576.0
+    val txt = when {
+        mb >= 1024 -> "%.1f جيجا".format(java.util.Locale.US, mb / 1024)
+        mb >= 10 -> "%d ميجا".format(java.util.Locale.US, mb.toLong())
+        else -> "%.1f ميجا".format(java.util.Locale.US, mb)
+    }
+    return txt.map { if (it in '0'..'9') '٠' + (it - '0') else it }.joinToString("")
 }
 
 private fun qualityLabel(h: Int) = when (h) {

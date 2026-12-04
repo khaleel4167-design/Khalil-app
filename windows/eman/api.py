@@ -109,17 +109,25 @@ class Api:
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": downloader.friendly(str(e))}
 
+    def sizes(self, url: str):
+        """أحجام الجودات (يشتغل بالخلفية بعد ما تطلع معلومات الفيديو)"""
+        try:
+            return {"ok": True, **downloader.sizes(url)}
+        except Exception:  # noqa: BLE001
+            return {"ok": False}
+
     def download(self, info: dict, audio: bool, height: int, mp3: bool):
         if self._dl and self._dl.proc and self._dl.proc.poll() is None:
             return False
         last = [0.0]
 
-        def prog(p, eta, speed, note):
+        def prog(p, eta, speed, note, done_b=0, total_b=0):
             now = time.time()
             if now - last[0] < 0.25 and p < 100:
                 return
             last[0] = now
-            self._js("onProgress", {"p": p, "eta": eta, "speed": speed, "note": note})
+            self._js("onProgress", {"p": p, "eta": eta, "speed": speed, "note": note,
+                                    "done": done_b, "total": total_b})
 
         def done(r):
             self._js("onDone", r)

@@ -355,6 +355,35 @@ def clipboard_text() -> str:
         user32.CloseClipboard()
 
 
+# ------------------------------------------------------------------ بروكسي النظام
+
+def system_proxy() -> str:
+    """
+    بروكسي ويندوز (برامج VPN مثل v2rayN و Hiddify تشتغل بهالطريقة).
+    المتصفح يستخدمه تلقائياً، بس yt-dlp لازم نعطيه إياه بنفسنا.
+    """
+    if not IS_WIN:
+        return ""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as k:
+            if not winreg.QueryValueEx(k, "ProxyEnable")[0]:
+                return ""
+            server = str(winreg.QueryValueEx(k, "ProxyServer")[0]).strip()
+    except Exception:
+        return ""
+    if not server:
+        return ""
+    if "=" in server:  # مثل http=127.0.0.1:10809;https=...;socks=...
+        parts = dict(p.split("=", 1) for p in server.split(";") if "=" in p)
+        for key, scheme in (("https", "http"), ("http", "http"), ("socks", "socks5")):
+            if parts.get(key):
+                v = parts[key]
+                return v if "://" in v else f"{scheme}://{v}"
+        return ""
+    return server if "://" in server else f"http://{server}"
+
+
 # ------------------------------------------------------------------ سجل للأخطاء
 
 def log(msg: str):

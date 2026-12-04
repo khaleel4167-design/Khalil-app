@@ -50,6 +50,9 @@ def _common() -> list[str]:
         args += ["--ffmpeg-location", str(bin_dir())]
     if deno_path().exists():
         args += ["--js-runtimes", f"deno:{deno_path()}"]
+    proxy = winsys.system_proxy()
+    if proxy:
+        args += ["--proxy", proxy]
     return args
 
 
@@ -90,21 +93,85 @@ def _norm_h(h: int) -> int:
     return 144
 
 
-def full_info(url: str) -> dict:
-    r = winsys.run_hidden(_common() + ["-J", url], timeout=120)
+def _json_info(url: str) -> dict:
+    r = winsys.run_hidden(_common() + ["-J", url], timeout=180)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.decode("utf-8", "replace"))
-    j = json.loads(r.stdout.decode("utf-8", "replace"))
-    heights = sorted({_norm_h(f.get("height") or 0) for f in j.get("formats", [])
-                      if (f.get("vcodec") or "none") != "none" and (f.get("height") or 0) > 0}, reverse=True)
+    return json.loads(r.stdout.decode("utf-8", "replace"))
+
+
+def _heights(j: dict) -> list[int]:
+    return sorted({_norm_h(f.get("height") or 0) for f in j.get("formats", [])
+                   if (f.get("vcodec") or "none") != "none" and (f.get("height") or 0) > 0}, reverse=True)
+
+
+def full_info(url: str) -> dict:
+    j = _json_info(url)
     return {
         "url": url, "title": j.get("title") or "بدون عنوان", "thumb": j.get("thumbnail"),
-        "uploader": j.get("uploader"), "duration": int(j.get("duration") or 0), "heights": heights,
+        "uploader": j.get("uploader"), "duration": int(j.get("duration") or 0), "heights": _heights(j),
+    }
+
+
+def _fsize(f: dict, duration: float) -> int:
+    n = f.get("filesize") or f.get("filesize_approx")
+    if n:
+        return int(n)
+    tbr = f.get("tbr") or 0
+    return int(tbr * 125 * duration) if tbr and duration else 0
+
+
+def sizes(url: str) -> dict:
+    """
+    الحجم التقريبي لكل جودة قبل التحميل (بالبايت)، بنفس طريقة اختيار الصيغة وقت التحميل.
+    يرجّع كمان الجودات المتوفرة فعلاً للفيديو.
+    """
+    j = _json_info(url)
+    dur = float(j.get("duration") or 0)
+    fmts = j.get("formats") or []
+    vids = [f for f in fmts if (f.get("vcodec") or "none") != "none" and (f.get("acodec") or "none") == "none"
+            and (f.get("height") or 0) > 0]
+    muxed = [f for f in fmts if (f.get("vcodec") or "none") != "none" and (f.get("acodec") or "none") != "none"]
+    auds = [f for f in fmts if (f.get("vcodec") or "none") == "none" and (f.get("acodec") or "none") != "none"]
+    m4a = [f for f in auds if f.get("ext") == "m4a"] or auds
+    best_a = max(m4a, key=lambda f: (f.get("abr") or 0, _fsize(f, dur)), default=None)
+    a_size = _fsize(best_a, dur) if best_a else 0
+
+    def pick(cands):
+        return max(cands, key=lambda f: (f.get("height") or 0, f.get("tbr") or 0), default=None)
+
+    out = {}
+    for h in _heights(j):
+        if h > 1080:
+            c = (pick([f for f in vids if 1080 < f["height"] <= h and str(f.get("vcodec", "")).startswith("vp09")])
+                 or pick([f for f in vids if 1080 < f["height"] <= h])
+                 or pick([f for f in vids if f["height"] <= h and str(f.get("vcodec", "")).startswith("avc")])
+                 or pick([f for f in vids if f["height"] <= h]))
+        else:
+            c = (pick([f for f in vids if f["height"] <= h and str(f.get("vcodec", "")).startswith("avc")])
+                 or pick([f for f in vids if f["height"] <= h]))
+        if c is not None:
+            v = _fsize(c, dur)
+            out[str(h)] = v + a_size if v else 0
+        else:
+            m = pick([f for f in muxed if (f.get("height") or 0) <= h])
+            out[str(h)] = _fsize(m, dur) if m else 0
+    best = pick(muxed) if not vids else pick(vids)
+    best_size = (_fsize(best, dur) + (a_size if vids else 0)) if best else 0
+    return {
+        "heights": _heights(j),
+        "video": out,
+        "best": best_size,
+        "m4a": a_size,
+        "mp3": int(dur * 245 * 125) if dur else 0,  # MP3 بأعلى جودة تقريباً 245 كيلوبت/ث
+        "duration": int(dur),
     }
 
 
 def friendly(msg: str) -> str:
     m = msg or ""
+    if any(k in m for k in ("Connection reset", "10054", "10060", "timed out", "SSL", "handshake")):
+        return "الاتصال بيوتيوب انقطع. لو كنت في بلد يحجب يوتيوب شغّل VPN وجرب مرة ثانية."
     if "Sign in to confirm" in m or "bot" in m.lower():
         return "يوتيوب طلب تأكيد. اضغطي «تحديث محرك التحميل» تحت وجربي مرة ثانية."
     if any(k in m for k in ("getaddrinfo", "Unable to resolve", "timed out", "Connection")):
@@ -141,6 +208,13 @@ def format_for(height: int) -> str:
     return "bv*+ba[ext=m4a]/bv*+ba/b"
 
 
+def _num(v: str) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
 class Download:
     def __init__(self, info: dict, audio: bool, height: int, mp3: bool, on_progress, on_done):
         self.info, self.audio, self.height, self.mp3 = info, audio, height, mp3
@@ -156,7 +230,9 @@ class Download:
     def command(self) -> list[str]:
         args = _common() + [
             "--newline", "--progress", "--no-mtime", "-N", "4", "--windows-filenames",
-            "--progress-template", "download:EMAN %(progress._percent_str)s|%(progress._eta_str)s|%(progress._speed_str)s",
+            "--progress-template",
+            "download:EMAN %(progress._percent_str)s|%(progress._eta_str)s|%(progress._speed_str)s|"
+            "%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s",
             "--print", "after_move:EMANFILE %(filepath)s",
             "-o", str(self.out_dir() / "%(title).80B.%(ext)s"),
         ]
@@ -179,24 +255,28 @@ class Download:
             for raw in self.proc.stdout:  # type: ignore[union-attr]
                 line = raw.decode("utf-8", "replace").strip()
                 if line.startswith("EMAN "):
-                    pct, eta, speed = (line[5:].split("|") + ["", "", ""])[:3]
+                    pct, eta, speed, done_b, tot, est = (line[5:].split("|") + [""] * 6)[:6]
                     try:
                         p = float(pct.strip().rstrip("%"))
                     except ValueError:
                         p = 0.0
-                    self.on_progress(p, eta.strip(), speed.strip(), "")
+                    self.on_progress(p, eta.strip(), speed.strip(), "", _num(done_b), _num(tot) or _num(est))
                 elif line.startswith("EMANFILE "):
                     out_file = line[9:].strip()
                 else:
                     if "ERROR" in line:
                         err_lines.append(line)
                     if "[Merger]" in line or "[ExtractAudio]" in line:
-                        self.on_progress(100.0, "", "", "يجهّز الملف…")
+                        self.on_progress(100.0, "", "", "يجهّز الملف…", 0, 0)
             code = self.proc.wait()
             if self.cancelled:
                 self.on_done({"cancelled": True})
             elif code == 0 and out_file:
-                self.on_done({"ok": True, "file": out_file, "audio": self.audio})
+                try:
+                    size = Path(out_file).stat().st_size
+                except OSError:
+                    size = 0
+                self.on_done({"ok": True, "file": out_file, "audio": self.audio, "size": size})
             else:
                 self.on_done({"ok": False, "error": friendly("\n".join(err_lines) or f"exit {code}")})
         except Exception as e:  # noqa: BLE001

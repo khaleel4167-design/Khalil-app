@@ -8,6 +8,20 @@ let CHOICE = { audio: false, height: 1080, mp3: true };
 let lastFile = null;
 
 const AR = (n) => String(n).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]);
+let SIZES = null;   // أحجام الجودات
+function fmtSize(b) {
+  if (!b || b <= 0) return "";
+  const mb = b / 1048576;
+  if (mb >= 1024) return AR((mb / 1024).toFixed(1)) + " جيجا";
+  if (mb >= 10) return AR(Math.round(mb)) + " ميجا";
+  return AR(mb.toFixed(1)) + " ميجا";
+}
+function choiceSize() {
+  if (!SIZES) return 0;
+  if (CHOICE.audio) return CHOICE.mp3 ? SIZES.mp3 : SIZES.m4a;
+  if (!(INFO.heights || []).length) return SIZES.best;
+  return SIZES.video[String(CHOICE.height)] || 0;
+}
 
 function toast(msg, ms = 3500) {
   const t = $("#toast");
@@ -52,8 +66,19 @@ function renderChoose() {
   const hs = INFO.heights || [];
   CHOICE.height = hs.find((h) => h <= 1080) || hs[0] || 0;
   $$("#kind button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "audio") === CHOICE.audio));
+  SIZES = null;
   drawQuality();
   show("#dl-choose");
+  const forUrl = INFO.url;
+  api.sizes(forUrl).then((r) => {
+    if (!r || !r.ok || !INFO || INFO.url !== forUrl) { $("#q-size").textContent = ""; return; }
+    SIZES = r;
+    if (r.heights && r.heights.length) {   // الجودات المتوفرة فعلاً
+      INFO.heights = r.heights;
+      if (!r.heights.includes(CHOICE.height)) CHOICE.height = r.heights.find((h) => h <= 1080) || r.heights[0];
+    }
+    drawQuality();
+  });
 }
 const QL = { 2160: "4K · أعلى جودة", 1440: "2K", 1080: "1080p · عالية", 720: "720p", 480: "480p", 360: "360p · خفيفة" };
 function drawQuality() {
@@ -66,14 +91,20 @@ function drawQuality() {
     box.appendChild(b);
   };
   if (CHOICE.audio) {
-    add("MP3 · يشتغل في كل مكان", CHOICE.mp3, () => (CHOICE.mp3 = true));
-    add("M4A · أسرع", !CHOICE.mp3, () => (CHOICE.mp3 = false));
+    const s3 = SIZES ? fmtSize(SIZES.mp3) : "", s4 = SIZES ? fmtSize(SIZES.m4a) : "";
+    add("MP3 · يشتغل في كل مكان" + (s3 ? " · " + s3 : ""), CHOICE.mp3, () => (CHOICE.mp3 = true));
+    add("M4A · أسرع" + (s4 ? " · " + s4 : ""), !CHOICE.mp3, () => (CHOICE.mp3 = false));
   } else if (!(INFO.heights || []).length) {
     add("أفضل جودة", true, () => {});
   } else {
-    INFO.heights.forEach((h) => add(QL[h] || h + "p", CHOICE.height === h, () => (CHOICE.height = h)));
+    INFO.heights.forEach((h) => {
+      const sz = SIZES ? fmtSize(SIZES.video[String(h)]) : "";
+      add((QL[h] || h + "p") + (sz ? " · " + sz : ""), CHOICE.height === h, () => (CHOICE.height = h));
+    });
   }
   show("#q-note", !CHOICE.audio && CHOICE.height > 1080);
+  const cs = fmtSize(choiceSize());
+  $("#q-size").textContent = SIZES ? (cs ? "حجم التحميل تقريباً: " + cs : "") : "يحسب حجم التحميل…";
 }
 $$("#kind button").forEach((b) => b.addEventListener("click", () => {
   CHOICE.audio = b.dataset.v === "audio";
@@ -92,7 +123,9 @@ $("#go").addEventListener("click", async () => {
   if (!ok) { toast("فيه تحميل شغّال، انتظري يخلص"); return; }
   resetDl();
   $("#p-title").textContent = INFO.title;
-  $("#p-pct").textContent = "٠٪"; $("#p-eta").textContent = "يبدأ…";
+  $("#p-pct").textContent = "٠٪";
+  const est = fmtSize(choiceSize());
+  $("#p-eta").textContent = "يبدأ…" + (est ? " (الحجم تقريباً " + est + ")" : "");
   $(".bar").classList.add("indet");
   show("#dl-progress");
 });
@@ -100,14 +133,16 @@ window.onProgress = (d) => {
   const bar = $(".bar");
   if (d.p > 0) { bar.classList.remove("indet"); $("#p-bar").style.width = d.p + "%"; }
   $("#p-pct").textContent = AR(Math.floor(d.p)) + "٪";
-  $("#p-eta").textContent = d.note || [d.speed, d.eta && d.eta !== "Unknown" ? "باقي " + d.eta : ""].filter(Boolean).join(" · ");
+  const amount = d.total ? fmtSize(d.done) + " من " + fmtSize(d.total) : "";
+  $("#p-eta").textContent = d.note || [amount, d.speed, d.eta && d.eta !== "Unknown" ? "باقي " + d.eta : ""].filter(Boolean).join(" · ");
 };
 window.onDone = (r) => {
   show("#dl-progress", false);
   if (r.cancelled) { show("#dl-choose"); return; }
   if (!r.ok) { $("#dl-error").textContent = r.error; show("#dl-error"); show("#dl-choose"); return; }
   lastFile = r.file;
-  $("#d-title").textContent = INFO.title + (r.audio ? " — في الموسيقى ← Eman" : " — في الفيديو ← Eman");
+  $("#d-title").textContent = INFO.title + (r.audio ? " — في الموسيقى ← Eman" : " — في الفيديو ← Eman") +
+    (r.size ? " (" + fmtSize(r.size) + ")" : "");
   show("#dl-done");
 };
 $("#cancel").addEventListener("click", () => api.cancel());

@@ -28,6 +28,12 @@ data class MediaInfo(
     val uploader: String?,
     val duration: Int,
     val heights: List<Int>,
+    /** الحجم التقريبي لكل جودة بالبايت (يتحسب بالخلفية بعد ما تطلع المعلومات) */
+    val sizes: Map<Int, Long> = emptyMap(),
+    val bestSize: Long = 0,
+    val mp3Size: Long = 0,
+    val m4aSize: Long = 0,
+    val sized: Boolean = false,
 )
 
 sealed interface Choice {
@@ -41,7 +47,7 @@ sealed interface DlState {
     data object Fetching : DlState
     data class Ready(val info: MediaInfo) : DlState
     data class Downloading(val info: MediaInfo, val choice: Choice, val progress: Float, val eta: Long, val line: String) : DlState
-    data class Done(val info: MediaInfo, val audio: Boolean, val uri: Uri?, val name: String) : DlState
+    data class Done(val info: MediaInfo, val audio: Boolean, val uri: Uri?, val name: String, val size: Long = 0) : DlState
     data class Error(val message: String, val info: MediaInfo?) : DlState
 }
 
@@ -121,6 +127,16 @@ object Downloader {
             // بدل تشغيل محرك التحميل مرتين. المحرك يشتغل مرة وحدة وقت التحميل.
             quickInfo(url)?.let {
                 _state.value = DlState.Ready(it)
+                // الأحجام والجودات المتوفرة فعلاً نحسبها بالخلفية
+                sizeJob?.cancel()
+                sizeJob = scope.launch {
+                    if (!ready.await()) return@launch
+                    runCatching { withSizes(it, YoutubeDL.getInstance().getInfo(YoutubeDLRequest(url).common())) }
+                        .onSuccess { full ->
+                            val st = _state.value
+                            if (st is DlState.Ready && st.info.url == it.url) _state.value = DlState.Ready(full)
+                        }
+                }
                 return@launch
             }
             if (!ready.await()) {
@@ -130,25 +146,65 @@ object Downloader {
             try {
                 val req = YoutubeDLRequest(url).common()
                 val v = YoutubeDL.getInstance().getInfo(req)
-                val heights = (v.formats ?: arrayListOf())
-                    .filter { (it.vcodec ?: "none") != "none" && it.height > 0 }
-                    .map { normalizeHeight(it.height) }
-                    .distinct()
-                    .sortedDescending()
-                _state.value = DlState.Ready(
-                    MediaInfo(
-                        url = url,
-                        title = v.title ?: "بدون عنوان",
-                        thumb = v.thumbnail,
-                        uploader = v.uploader,
-                        duration = v.duration,
-                        heights = heights,
-                    )
+                val base = MediaInfo(
+                    url = url,
+                    title = v.title ?: "بدون عنوان",
+                    thumb = v.thumbnail,
+                    uploader = v.uploader,
+                    duration = v.duration,
+                    heights = emptyList(),
                 )
+                _state.value = DlState.Ready(withSizes(base, v))
             } catch (e: Throwable) {
                 _state.value = DlState.Error(friendly(e), null)
             }
         }
+    }
+
+    private var sizeJob: Job? = null
+
+    /** يحسب حجم كل جودة بنفس طريقة اختيار الصيغة وقت التحميل */
+    private fun withSizes(info: MediaInfo, v: com.yausername.youtubedl_android.mapper.VideoInfo): MediaInfo {
+        val dur = v.duration.toDouble()
+        val fmts = v.formats ?: arrayListOf()
+        fun size(f: com.yausername.youtubedl_android.mapper.VideoFormat?): Long {
+            if (f == null) return 0
+            if (f.fileSize > 0) return f.fileSize
+            if (f.fileSizeApproximate > 0) return f.fileSizeApproximate
+            return if (f.tbr > 0 && dur > 0) (f.tbr * 125.0 * dur).toLong() else 0
+        }
+        fun isVideo(f: com.yausername.youtubedl_android.mapper.VideoFormat) = (f.vcodec ?: "none") != "none"
+        fun isAudio(f: com.yausername.youtubedl_android.mapper.VideoFormat) = (f.acodec ?: "none") != "none"
+        val vids = fmts.filter { isVideo(it) && !isAudio(it) && it.height > 0 }
+        val muxed = fmts.filter { isVideo(it) && isAudio(it) }
+        val auds = fmts.filter { !isVideo(it) && isAudio(it) }
+        val bestA = (auds.filter { it.ext == "m4a" }.ifEmpty { auds }).maxByOrNull { it.abr * 1_000_000L + size(it) / 1000 }
+        val aSize = size(bestA)
+        fun pick(c: List<com.yausername.youtubedl_android.mapper.VideoFormat>) =
+            c.maxWithOrNull(compareBy({ it.height }, { it.tbr }))
+        val heights = fmts.filter { isVideo(it) && it.height > 0 }.map { normalizeHeight(it.height) }
+            .distinct().sortedDescending()
+        val sizes = heights.associateWith { h ->
+            val c = if (h > 1080) {
+                pick(vids.filter { it.height in 1081..h && (it.vcodec ?: "").startsWith("vp09") })
+                    ?: pick(vids.filter { it.height in 1081..h })
+                    ?: pick(vids.filter { it.height <= h && (it.vcodec ?: "").startsWith("avc") })
+                    ?: pick(vids.filter { it.height <= h })
+            } else {
+                pick(vids.filter { it.height <= h && (it.vcodec ?: "").startsWith("avc") })
+                    ?: pick(vids.filter { it.height <= h })
+            }
+            if (c != null) size(c).let { if (it > 0) it + aSize else 0 }
+            else size(pick(muxed.filter { it.height <= h }))
+        }
+        val best = if (vids.isEmpty()) size(pick(muxed)) else size(pick(vids)).let { if (it > 0) it + aSize else 0 }
+        return info.copy(
+            heights = heights.ifEmpty { info.heights },
+            duration = if (info.duration > 0) info.duration else v.duration,
+            sizes = sizes, bestSize = best, m4aSize = aSize,
+            mp3Size = if (dur > 0) (dur * 245 * 125).toLong() else 0,
+            sized = true,
+        )
     }
 
     fun download(c: Context, info: MediaInfo, choice: Choice) {
@@ -207,8 +263,9 @@ object Downloader {
 
                 _state.value = DlState.Downloading(info, choice, 100f, 0, "يحفظ في الجوال…")
                 val audio = choice is Choice.Audio
+                val bytes = file.length()
                 val uri = saveToGallery(app, file, audio)
-                _state.value = DlState.Done(info, audio, uri, file.name)
+                _state.value = DlState.Done(info, audio, uri, file.name, bytes)
             } catch (e: YoutubeDL.CanceledException) {
                 _state.value = DlState.Ready(info)
             } catch (e: Throwable) {
@@ -295,12 +352,22 @@ object Downloader {
         }
     }
 
+    /** "[download]  45.3% of ~ 123.45MiB at ..." → عدد البايتات الكلي */
+    fun totalFromLine(line: String): Long {
+        val m = Regex("""of\s+~?\s*([\d.]+)\s*([KMG])iB""").find(line) ?: return 0
+        val n = m.groupValues[1].toDoubleOrNull() ?: return 0
+        val mult = when (m.groupValues[2]) { "K" -> 1024.0; "M" -> 1048576.0; else -> 1073741824.0 }
+        return (n * mult).toLong()
+    }
+
     fun extractUrl(text: String): String? =
         Regex("""https?://\S+""").find(text)?.value?.trimEnd('.', ',', ')', '"', '\'')
 
     private fun friendly(e: Throwable): String {
         val m = (e.message ?: e.toString())
         return when {
+            m.contains("Connection reset", true) || m.contains("handshake", true) || m.contains("SSL", false) ->
+                "الاتصال بيوتيوب انقطع. لو كنتي في بلد يحجب يوتيوب شغّلي VPN وجربي مرة ثانية."
             m.contains("Sign in to confirm", true) || m.contains("bot", true) ->
                 "يوتيوب طلب تأكيد. اضغطي \"تحديث محرك التحميل\" تحت وجربي مرة ثانية."
             m.contains("Unable to resolve host", true) || m.contains("network", true) ||
