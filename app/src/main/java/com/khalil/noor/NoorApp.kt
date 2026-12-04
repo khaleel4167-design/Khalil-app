@@ -16,5 +16,7 @@ class NoorApp : Application() {
         }
         Downloader.init(this)
         DailyScheduler.sync(this)
+        // لو فات منتصف الليل والجوال ما شغّل المنبّه، نحدّث أول ما ينفتح التطبيق
+        Thread { runCatching { DailyScheduler.ensureToday(this) } }.start()
     }
 }

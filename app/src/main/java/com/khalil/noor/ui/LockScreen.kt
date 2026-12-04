@@ -90,6 +90,8 @@ fun LockScreen() {
     var preview by remember { mutableStateOf<Bitmap?>(null) }
     var busy by remember { mutableStateOf(false) }
     var waitingPermission by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    var restoring by remember { mutableStateOf(false) }
     val (sw, sh) = remember { WallpaperRenderer.screenSize(ctx) }
 
     fun update(s: LockStyle) {
@@ -97,7 +99,7 @@ fun LockScreen() {
         LockPrefs.save(ctx, s)
     }
 
-    LaunchedEffect(style, photoVer) {
+    LaunchedEffect(style, photoVer, tick) {
         preview = withContext(Dispatchers.Default) {
             val w = 540
             val h = (w * sh.toFloat() / sw).toInt()
@@ -113,8 +115,13 @@ fun LockScreen() {
 
     fun importWallpaper(askPermission: Boolean) {
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { WallpaperRenderer.importCurrentWallpaper(ctx) }
-            if (ok) {
+            val res = withContext(Dispatchers.IO) { WallpaperRenderer.importCurrentWallpaper(ctx) }
+            if (res == WallpaperRenderer.IMPORT_OURS) {
+                Toast.makeText(ctx, "خلفية الجوال الحالية هي اللي ركّبها التطبيق وفيها البطاقة. " +
+                    "اضغطي «رجّعي خلفيتي الأصلية» أو اختاري صورة من الاستوديو", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            if (res == WallpaperRenderer.IMPORT_OK) {
                 photoReady()
                 Toast.makeText(ctx, "تم أخذ خلفيتك الحالية ✓", Toast.LENGTH_SHORT).show()
             } else if (askPermission && Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
@@ -135,6 +142,7 @@ fun LockScreen() {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) tick++
             if (e == Lifecycle.Event.ON_RESUME && waitingPermission) {
                 waitingPermission = false
                 importWallpaper(askPermission = false)
@@ -155,7 +163,12 @@ fun LockScreen() {
         }
     }
 
-    val today = remember(style.hijriAdjust) { HijriDate.today(style.hijriAdjust) }
+    val today = remember(style.hijriAdjust, tick) { HijriDate.today(style.hijriAdjust) }
+    val lastAt = remember(tick, busy, restoring) { LockPrefs.lastAppliedAt(ctx) }
+    val ignoringBattery = remember(tick) {
+        (ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+            .isIgnoringBatteryOptimizations(ctx.packageName)
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -302,6 +315,42 @@ fun LockScreen() {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
+        Section("التحديث اليومي") {
+            Text(
+                if (lastAt == 0L) "البطاقة مو مركّبة حالياً."
+                else "آخر تحديث: " + java.text.SimpleDateFormat("EEEE d MMMM، h:mm a", java.util.Locale("ar"))
+                    .format(java.util.Date(lastAt)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text("عشان يتغيّر التاريخ كل يوم لحاله، شاومي لازم يسمح للتطبيق يشتغل في الخلفية:",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!ignoringBattery) {
+                OutlinedButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${ctx.packageName}")))
+                    }
+                }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("١. السماح بالعمل بدون قيود البطارية")
+                }
+            } else {
+                Text("✓ قيود البطارية مرفوعة", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            OutlinedButton(onClick = {
+                val miui = Intent().setComponent(android.content.ComponentName(
+                    "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"))
+                val ok = runCatching { ctx.startActivity(miui) }.isSuccess
+                if (!ok) runCatching {
+                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${ctx.packageName}")))
+                }
+                Toast.makeText(ctx, "فعّلي «التشغيل التلقائي» لتطبيق إيمان", Toast.LENGTH_LONG).show()
+            }, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                Text("٢. تفعيل التشغيل التلقائي (شاومي)")
+            }
+        }
+
         Button(
             onClick = {
                 busy = true
@@ -320,6 +369,26 @@ fun LockScreen() {
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             else Text("تطبيق على شاشة القفل", style = MaterialTheme.typography.titleMedium)
+        }
+        OutlinedButton(
+            onClick = {
+                restoring = true
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { WallpaperRenderer.restoreOriginal(ctx) }
+                    DailyScheduler.sync(ctx)
+                    restoring = false
+                    Toast.makeText(ctx,
+                        if (ok) "تم ✓ رجعت خلفيتك بدون البطاقة، ووقف التحديث اليومي" else "ما قدرت أرجّع الخلفية، جرّبي مرة ثانية",
+                        Toast.LENGTH_LONG).show()
+                }
+            },
+            enabled = !restoring && !busy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+        ) {
+            Text("شيل البطاقة ورجّعي خلفيتي الأصلية", color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.height(12.dp))
     }

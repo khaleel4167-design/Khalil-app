@@ -62,7 +62,28 @@ object LockPrefs {
         c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getString("lastApplied", null)
 
     fun setLastApplied(c: Context, key: String) {
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putString("lastApplied", key).apply()
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .putString("lastApplied", key)
+            .putLong("lastAppliedAt", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** وقت آخر مرة تركّبت فيها الخلفية (0 = أبداً) */
+    fun lastAppliedAt(c: Context): Long =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getLong("lastAppliedAt", 0L)
+
+    /** نوقف التحديث التلقائي بعد ما ترجع خلفيتها الأصلية */
+    fun clearLastApplied(c: Context) {
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .remove("lastApplied").remove("lastAppliedAt").apply()
+    }
+
+    /** رقم خلفية شاشة القفل اللي ركّبها التطبيق، عشان ما ناخذها بالغلط على إنها خلفيتها الأصلية */
+    fun ourLockId(c: Context): Int =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getInt("ourLockId", -1)
+
+    fun setOurLockId(c: Context, id: Int) {
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putInt("ourLockId", id).apply()
     }
 
     /** نسخة من خلفيتها الأصلية (من الاستوديو أو من خلفية الجوال الحالية) */

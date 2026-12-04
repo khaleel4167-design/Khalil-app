@@ -174,9 +174,17 @@ object Downloader {
                 when (choice) {
                     is Choice.Video -> {
                         val h = choice.height
-                        val f = if (h > 0)
-                            "bv*[height<=$h][vcodec^=avc]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b"
-                        else "bv*[vcodec^=avc]+ba[ext=m4a]/bv*+ba/b"
+                        val f = when {
+                            // 2K و 4K: يوتيوب ما يوفّرها إلا بصيغة VP9/AV1، فنفضّل VP9 لأنه يشتغل على أغلب الجوالات
+                            h > 1080 -> "bv*[height<=$h][height>1080][vcodec^=vp09]+ba[ext=m4a]/" +
+                                "bv*[height<=$h][height>1080][vcodec^=vp09]+ba/" +
+                                "bv*[height<=$h][height>1080]+ba[ext=m4a]/bv*[height<=$h][height>1080]+ba/" +
+                                "bv*[height<=$h][vcodec^=avc]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b"
+                            // لين 1080: H.264 أفضل توافق مع الاستوديو والواتساب
+                            h > 0 -> "bv*[height<=$h][vcodec^=avc]+ba[ext=m4a]/bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b"
+                            // أفضل جودة متوفرة (تيك توك وغيره)
+                            else -> "bv*+ba[ext=m4a]/bv*+ba/b"
+                        }
                         req.addOption("-f", f)
                         req.addOption("--merge-output-format", "mp4")
                     }
@@ -280,7 +288,7 @@ object Downloader {
                 uploader = j.optString("author_name").ifBlank { null },
                 duration = 0,
                 // يوتيوب: نعرض الجودات المعتادة، والمحرك ينزل لأقرب جودة متوفرة
-                heights = if (yt != null) listOf(1080, 720, 480, 360) else emptyList(),
+                heights = if (yt != null) listOf(2160, 1440, 1080, 720, 480, 360) else emptyList(),
             )
         } catch (e: Throwable) {
             null

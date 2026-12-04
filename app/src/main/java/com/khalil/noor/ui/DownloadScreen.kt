@@ -202,7 +202,7 @@ private fun ChooseCard(info: MediaInfo, onDownload: (Choice) -> Unit) {
     var audio by rememberSaveable(info.url) { mutableStateOf(false) }
     val heights = info.heights.filter { it <= 2160 }
     var height by rememberSaveable(info.url) {
-        mutableIntStateOf(heights.firstOrNull { it <= 720 } ?: heights.firstOrNull() ?: 0)
+        mutableIntStateOf(heights.firstOrNull { it <= 1080 } ?: heights.firstOrNull() ?: 0)
     }
     var mp3 by rememberSaveable(info.url) { mutableStateOf(true) }
 
@@ -234,6 +234,12 @@ private fun ChooseCard(info: MediaInfo, onDownload: (Choice) -> Unit) {
                     FilterChip(selected = mp3, onClick = { mp3 = true }, label = { Text("MP3 · يشتغل في كل مكان") })
                     FilterChip(selected = !mp3, onClick = { mp3 = false }, label = { Text("M4A · أسرع") })
                 }
+            }
+            if (!audio && height > 1080 && heights.isNotEmpty()) {
+                Text(
+                    "ملفات 2K و4K كبيرة وتاخذ وقت أطول. لو الفيديو ما فيه هالجودة ينزل بأعلى جودة متوفرة.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             Button(
@@ -306,7 +312,7 @@ private fun ErrorCard(msg: String) {
 }
 
 private fun qualityLabel(h: Int) = when (h) {
-    2160 -> "4K"
+    2160 -> "4K · أعلى جودة"
     1440 -> "2K"
     1080 -> "1080p · عالية"
     720 -> "720p"

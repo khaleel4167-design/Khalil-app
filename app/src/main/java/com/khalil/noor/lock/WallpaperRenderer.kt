@@ -245,6 +245,7 @@ object WallpaperRenderer {
             val flags = if (s.alsoHome) WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
             else WallpaperManager.FLAG_LOCK
             wm.setBitmap(bmp, null, true, flags)
+            runCatching { LockPrefs.setOurLockId(c, wm.getWallpaperId(WallpaperManager.FLAG_LOCK)) }
             LockPrefs.setLastApplied(c, day.key)
             true
         } catch (e: Exception) {
@@ -255,12 +256,56 @@ object WallpaperRenderer {
     }
 
     /**
+     * يشيل بطاقة التطبيق ويرجّع خلفيتها الأصلية:
+     * الصورة اللي اختارتها لو موجودة، وإلا يمسح خلفية القفل ويرجع للخلفية الافتراضية.
+     * ويوقف التحديث اليومي.
+     */
+    fun restoreOriginal(c: Context): Boolean {
+        val s = LockPrefs.load(c)
+        val wm = WallpaperManager.getInstance(c)
+        val flags = if (s.alsoHome) WallpaperManager.FLAG_LOCK or WallpaperManager.FLAG_SYSTEM
+        else WallpaperManager.FLAG_LOCK
+        val ok = try {
+            val (w, h) = screenSize(c)
+            val photo = loadPhoto(c, w, h)
+            if (photo != null) {
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                drawCenterCrop(Canvas(out), photo, w, h)
+                photo.recycle()
+                wm.setBitmap(out, null, true, flags)
+                out.recycle()
+            } else {
+                wm.clear(flags)
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (ok) {
+            LockPrefs.clearLastApplied(c)
+            LockPrefs.setOurLockId(c, -1)
+        }
+        return ok
+    }
+
+    /**
      * ينسخ خلفية الجوال الحالية عشان نحط البطاقة فوقها.
      * أندرويد يطلب صلاحية "الوصول لكل الملفات" عشان يعطي الخلفية لتطبيق.
      */
-    @android.annotation.SuppressLint("MissingPermission")
-    fun importCurrentWallpaper(c: Context): Boolean {
+    const val IMPORT_OK = 0
+    const val IMPORT_FAILED = 1
+    /** الخلفية الحالية هي اللي ركّبها التطبيق (فيها البطاقة) */
+    const val IMPORT_OURS = 2
+
+    fun importCurrentWallpaper(c: Context): Int {
         val wm = WallpaperManager.getInstance(c)
+        val current = runCatching { wm.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-2)
+        if (LockPrefs.lastApplied(c) != null && current >= 0 && current == LockPrefs.ourLockId(c)) return IMPORT_OURS
+        return if (copyCurrentWallpaper(c, wm)) IMPORT_OK else IMPORT_FAILED
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun copyCurrentWallpaper(c: Context, wm: WallpaperManager): Boolean {
         val out = LockPrefs.photoFile(c)
         for (flag in intArrayOf(WallpaperManager.FLAG_LOCK, WallpaperManager.FLAG_SYSTEM)) {
             try {

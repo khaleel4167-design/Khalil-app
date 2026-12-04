@@ -80,6 +80,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val app = applicationContext
+        Thread { runCatching { com.khalil.noor.lock.DailyScheduler.ensureToday(app) } }.start()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
