@@ -1,0 +1,12 @@
+pywebview>=5.3,<6
+Pillow>=11,<13
+numpy>=2,<3
+arabic-reshaper>=3,<4
+python-bidi==0.4.2
+winrt-runtime
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.Storage
+winrt-Windows.Storage.Streams
+winrt-Windows.System.UserProfile
+pyinstaller>=6.10,<7

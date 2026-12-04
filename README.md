@@ -1,10 +1,16 @@
 # إيمان
 
-تطبيق أندرويد شخصي:
-- **التحميل:** فيديو أو صوت من يوتيوب وتيك توك بجودات مختلفة (محرك yt-dlp).
-- **شاشة القفل:** خلفية تتحدّث كل يوم بالتاريخ الهجري (أم القرى) والميلادي بالعربي.
+تطبيق شخصي للأندرويد والويندوز:
+- **التحميل:** فيديو أو صوت من يوتيوب وتيك توك بجودات مختلفة لين 4K (محرك yt-dlp).
+- **التاريخ على الشاشة:** بطاقة فيها التاريخ الهجري (أم القرى) والميلادي بالعربي فوق خلفيتك، وتتحدّث كل يوم.
+  وفيه زر يشيل البطاقة ويرجّع الخلفية الأصلية.
 
 ## التنزيل
-آخر نسخة: https://github.com/khaleel4167-design/Khalil-app/releases/latest/download/Eman.apk
+- أندرويد: https://github.com/khaleel4167-design/Khalil-app/releases/latest/download/Eman.apk
+- ويندوز: https://github.com/khaleel4167-design/Khalil-app/releases/latest/download/Eman-Setup.exe
 
-كل تعديل يُرفع على main، GitHub يبنيه تلقائياً وينشر نسخة جديدة في Releases.
+كل تعديل يُرفع على main، GitHub يبني النسختين تلقائياً وينشرهم في Releases.
+
+## الويندوز
+الكود في مجلد `windows/` (بايثون + pywebview). البناء على GitHub يضيف yt-dlp و deno و ffmpeg،
+ويفحص التطبيق (`Eman.exe --selftest`) قبل ما يطلع المثبّت.

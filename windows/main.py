@@ -1,0 +1,121 @@
+"""
+إيمان للويندوز.
+  Eman.exe                 الواجهة
+  Eman.exe --daily         تحديث تاريخ اليوم (من المهمة المجدولة)
+  Eman.exe --selftest F    فحص سريع يكتب النتيجة في ملف (للبناء على GitHub)
+  Eman.exe --csp-enable P  (بصلاحية المسؤول) شاشة القفل عن طريق إعداد ويندوز
+  Eman.exe --csp-clear     (بصلاحية المسؤول) إلغاء الإعداد السابق
+"""
+import sys
+import threading
+import traceback
+from pathlib import Path
+
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
+
+from eman import winsys  # noqa: E402
+
+
+def selftest(out: str) -> int:
+    lines, ok = [], True
+
+    def check(name, fn):
+        nonlocal ok
+        try:
+            lines.append(f"[ok] {name}: {fn()}")
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            lines.append(f"[FAIL] {name}: {e!r}\n{traceback.format_exc()}")
+
+    from eman import downloader, hijri, render
+    from eman.resources import bin_dir
+    from eman.settings import Style
+
+    check("hijri", lambda: hijri.today(0))
+    check("raqm (Arabic shaping)", lambda: render.RAQM or (_ for _ in ()).throw(RuntimeError("no raqm")))
+    check("render", lambda: render.render_wallpaper(Style(use_photo=False), hijri.today(0), 1920, 1080).size)
+    check("screen", winsys.screen_size)
+    check("yt-dlp", downloader.engine_version)
+    check("deno", lambda: winsys.run_hidden([str(bin_dir() / "deno.exe"), "--version"]).stdout.decode()[:40])
+    check("ffmpeg", lambda: winsys.run_hidden([str(bin_dir() / "ffmpeg.exe"), "-version"]).stdout.decode()[:40])
+    check("winrt", lambda: __import__("winrt.windows.system.userprofile", fromlist=["LockScreen"]).LockScreen)
+    check("webview", lambda: __import__("webview").__version__ if hasattr(__import__("webview"), "__version__") else "ok")
+    lines.append("SELFTEST " + ("OK" if ok else "FAILED"))
+    Path(out).write_text("\n".join(lines), encoding="utf-8")
+    return 0 if ok else 1
+
+
+def gui(smoke: str | None = None) -> int:
+    import webview
+
+    from eman import downloader, wallpaper
+    from eman.api import Api
+    from eman.resources import gui_dir
+
+    # نسخة وحدة بس من التطبيق
+    if winsys.IS_WIN:
+        import ctypes
+        ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\EmanAppSingleInstance")
+        if ctypes.windll.kernel32.GetLastError() == 183 and not smoke:
+            return 0
+
+    # بالخلفية: خلفية اليوم + تحديث محرك التحميل كل 3 أيام
+    threading.Thread(target=lambda: _safe(wallpaper.ensure_today), daemon=True).start()
+    threading.Thread(target=lambda: _safe(downloader.auto_update_if_old), daemon=True).start()
+
+    api = Api()
+    win = webview.create_window(
+        "إيمان", url=str(gui_dir() / "index.html"), js_api=api,
+        width=1180, height=820, min_size=(920, 660), background_color="#FBF7F0", text_select=True)
+    api.window = win
+
+    def on_start():
+        if smoke:
+            import time
+            time.sleep(8)
+            Path(smoke).write_text("GUI OK", encoding="utf-8")
+            win.destroy()
+
+    webview.start(on_start, gui="edgechromium", http_server=True, private_mode=False,
+                  storage_path=str(Path(__import__("eman.settings", fromlist=["local_dir"]).local_dir()) / "webview"))
+    return 0
+
+
+def _safe(fn):
+    try:
+        fn()
+    except Exception:  # noqa: BLE001
+        winsys.log(traceback.format_exc())
+
+
+def main() -> int:
+    a = sys.argv[1:]
+    try:
+        if a[:1] == ["--daily"]:
+            from eman import wallpaper
+            winsys.dpi_aware()
+            wallpaper.ensure_today()
+            return 0
+        if a[:1] == ["--selftest"]:
+            return selftest(a[1] if len(a) > 1 else "selftest.txt")
+        if a[:1] == ["--csp-enable"] and len(a) > 1:
+            from eman.settings import load_style
+            ok = winsys.csp_set(a[1])
+            if ok and load_style().auto_daily:
+                winsys.install_task(highest=True)
+            return 0 if ok else 1
+        if a[:1] == ["--csp-clear"]:
+            ok = winsys.csp_clear()
+            winsys.remove_task()
+            return 0 if ok else 1
+        if a[:1] == ["--smoke"]:
+            return gui(smoke=a[1] if len(a) > 1 else "smoke.txt")
+        return gui()
+    except Exception:  # noqa: BLE001
+        winsys.log(traceback.format_exc())
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

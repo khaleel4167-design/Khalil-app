@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>إيمان</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 108 108" class="logo" aria-hidden="true">
+      <circle cx="54" cy="54" r="54" fill="#123A2F"/>
+      <path fill="#E8C77A" d="M52.26,31.07 A23,23 0 1,0 75.39,62.46 A19.5,19.5 0 0,1 52.26,31.07 Z"/>
+      <path fill="#F6E7C1" d="M70,36 L71.6,40.4 L76,42 L71.6,43.6 L70,48 L68.4,43.6 L64,42 L68.4,40.4 Z"/>
+    </svg>
+    <div>
+      <h1>إيمان</h1>
+      <p id="today">…</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="dl" role="tab">التحميل</button>
+    <button class="tab" data-tab="lock" role="tab">التاريخ على الشاشة</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ التحميل ============ -->
+  <section id="tab-dl" class="pane on">
+    <div class="col">
+      <div class="head">
+        <h2>تحميل من يوتيوب وتيك توك</h2>
+        <p class="sub">الصقي الرابط واختاري الجودة، لين 4K.</p>
+      </div>
+      <div class="urlrow">
+        <input id="url" type="url" dir="ltr" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off">
+        <button id="paste" class="btn ghost">لصق وجلب</button>
+        <button id="fetch" class="btn">جلب</button>
+      </div>
+
+      <div id="dl-hint" class="card soft">
+        <b class="accent">طريقة سريعة</b>
+        <p>انسخي رابط الفيديو من المتصفح واضغطي «لصق وجلب». الفيديو ينحفظ في مجلد <b>الفيديو ← Eman</b>، والصوت في <b>الموسيقى ← Eman</b>.</p>
+      </div>
+      <div id="dl-loading" class="card soft center" hidden><span class="spin"></span> يجيب معلومات الفيديو…</div>
+      <div id="dl-error" class="card err" hidden></div>
+
+      <div id="dl-choose" class="card" hidden>
+        <div class="media">
+          <div class="thumb"><img id="thumb" alt=""></div>
+          <div class="meta">
+            <h3 id="title"></h3>
+            <p id="uploader" class="sub"></p>
+          </div>
+        </div>
+        <div class="seg" id="kind">
+          <button data-v="video" class="on">فيديو</button>
+          <button data-v="audio">صوت فقط</button>
+        </div>
+        <div class="lbl">الجودة</div>
+        <div class="chips" id="quality"></div>
+        <p id="q-note" class="sub small" hidden>ملفات 2K و4K كبيرة وتاخذ وقت أطول. لو الفيديو ما فيه هالجودة ينزل بأعلى جودة متوفرة.</p>
+        <button id="go" class="btn big">تحميل</button>
+      </div>
+
+      <div id="dl-progress" class="card soft" hidden>
+        <h3 id="p-title"></h3>
+        <div class="bar"><i id="p-bar"></i></div>
+        <div class="prow"><b id="p-pct">0٪</b><span id="p-eta" class="sub"></span><span class="grow"></span>
+          <button id="cancel" class="btn ghost sm">إلغاء</button></div>
+      </div>
+
+      <div id="dl-done" class="card ok" hidden>
+        <h3>تم التحميل ✓</h3>
+        <p id="d-title"></p>
+        <div class="row">
+          <button id="open" class="btn">تشغيل</button>
+          <button id="folder" class="btn ghost">فتح المجلد</button>
+          <button id="again" class="btn ghost">تحميل فيديو ثاني</button>
+        </div>
+      </div>
+
+      <div class="engine">
+        <span>محرك التحميل: <b id="engine">…</b></span>
+        <button id="update" class="link">تحديث محرك التحميل</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ التاريخ على الشاشة ============ -->
+  <section id="tab-lock" class="pane">
+    <div class="split">
+      <div class="stage">
+        <div class="monitor">
+          <div class="screen"><img id="preview" alt="معاينة الخلفية"><span id="pv-wait" class="spin"></span>
+            <div class="clock">٩:٤١</div></div>
+          <div class="stand"></div>
+        </div>
+        <p class="sub center small">معاينة على مقاس شاشتك</p>
+        <div class="actions">
+          <button id="apply" class="btn big">تطبيق على الشاشة</button>
+          <button id="restore" class="btn danger">شيل البطاقة ورجّعي خلفيتي الأصلية</button>
+          <p id="status" class="sub small center"></p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="card">
+          <h4>وين تطلع البطاقة</h4>
+          <div class="seg" data-key="target">
+            <button data-v="0">الاثنين</button>
+            <button data-v="1">شاشة القفل</button>
+            <button data-v="2">سطح المكتب</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h4>الخلفية</h4>
+          <div class="seg" data-key="use_photo">
+            <button data-v="true">خلفيتي / صورة</button>
+            <button data-v="false">لون بنفس البطاقة</button>
+          </div>
+          <div id="photo-row" class="row">
+            <button id="import" class="btn ghost">خلفية الويندوز الحالية</button>
+            <button id="pick" class="btn ghost">صورة من الجهاز</button>
+          </div>
+          <p id="photo-note" class="sub small"></p>
+        </div>
+
+        <div class="card">
+          <h4>التاريخ</h4>
+          <div class="seg" data-key="dates">
+            <button data-v="0">هجري وميلادي</button>
+            <button data-v="1">هجري</button>
+            <button data-v="2">ميلادي</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h4>البطاقة</h4>
+          <div class="seg" data-key="card_size">
+            <button data-v="1">كبيرة</button>
+            <button data-v="0">صغيرة</button>
+          </div>
+          <div class="lbl">اللون</div>
+          <div class="swatches" id="themes"></div>
+          <div class="lbl">الخط</div>
+          <div class="chips" id="fonts"></div>
+        </div>
+
+        <div class="card">
+          <h4>مكان البطاقة</h4>
+          <div class="seg" data-key="pos_x">
+            <button data-v="0">يمين</button>
+            <button data-v="1">وسط</button>
+            <button data-v="2">يسار</button>
+          </div>
+          <div class="slider"><span>فوق</span><input id="pos_y" type="range" min="0.1" max="0.9" step="0.01"><span>تحت</span></div>
+        </div>
+
+        <div class="card">
+          <h4>عبارة تحت التاريخ <span class="sub">(اختياري)</span></h4>
+          <input id="extra" type="text" maxlength="40" placeholder="مثلاً: اللهم صلّ على محمد">
+        </div>
+
+        <div class="card">
+          <h4>خيارات</h4>
+          <label class="toggle"><span>أرقام عربية (٢٥ بدل 25)</span><input type="checkbox" data-key="arabic_digits"><i></i></label>
+          <label class="toggle"><span>تحديث تلقائي كل يوم (حتى لو التطبيق مقفل)</span><input type="checkbox" data-key="auto_daily"><i></i></label>
+          <div class="adj"><span>تصحيح الهجري</span>
+            <div class="seg sm" data-key="hijri_adjust"><button data-v="-1">−١</button><button data-v="0">٠</button><button data-v="1">+١</button></div>
+          </div>
+          <p class="sub small">الهجري على تقويم أم القرى. لو اختلف يوم بسبب الرؤية صحّحيه من هنا.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

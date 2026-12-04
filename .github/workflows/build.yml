@@ -1,4 +1,4 @@
-name: Build APK
+name: Build Eman (Android + Windows)
 
 on:
   push:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -52,12 +52,100 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Eman.apk
+          name: android
           path: Eman.apk
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip list
+
+      - name: Tools (yt-dlp, deno, ffmpeg, FriBiDi, WebView2)
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          New-Item -ItemType Directory -Force bin, dll, gui/fonts | Out-Null
+          Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile bin/yt-dlp.exe
+          Invoke-WebRequest https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip -OutFile deno.zip
+          Expand-Archive deno.zip -DestinationPath bin -Force
+          Invoke-WebRequest https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath fftmp -Force
+          Copy-Item fftmp/*/bin/ffmpeg.exe, fftmp/*/bin/ffprobe.exe bin/
+          C:\msys64\usr\bin\bash.exe -lc "pacman -S --noconfirm --needed mingw-w64-x86_64-fribidi"
+          Copy-Item C:\msys64\mingw64\bin\libfribidi-0.dll dll/libfribidi-0.dll
+          Copy-Item C:\msys64\mingw64\bin\libfribidi-0.dll dll/fribidi.dll
+          Invoke-WebRequest "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile MicrosoftEdgeWebview2Setup.exe
+          Copy-Item ../app/src/main/res/font/*.ttf gui/fonts/
+          Get-ChildItem bin, dll | Format-Table Name, Length
+
+      - name: Build Eman.exe
+        run: pyinstaller --noconfirm Eman.spec
+
+      - name: Self-test
+        run: |
+          Start-Process dist/Eman/Eman.exe -ArgumentList '--selftest', "$PWD\selftest.txt" -Wait
+          Get-Content selftest.txt
+          if (-not (Select-String -Path selftest.txt -Pattern 'SELFTEST OK' -Quiet)) { exit 1 }
+
+      - name: Window smoke test
+        run: |
+          $p = Start-Process dist/Eman/Eman.exe -ArgumentList '--smoke', "$PWD\smoke.txt" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          if (Test-Path smoke.txt) { Get-Content smoke.txt }
+          else {
+            Write-Host "window did not open"
+            Get-Content "$env:LOCALAPPDATA\Eman\eman.log" -ErrorAction SilentlyContinue
+            exit 1
+          }
+
+      - name: Download test (YouTube may block cloud servers)
+        continue-on-error: true
+        run: |
+          dist/Eman/_internal/bin/yt-dlp.exe --no-playlist --js-runtimes "deno:$PWD\dist\Eman\_internal\bin\deno.exe" `
+            --ffmpeg-location "$PWD\dist\Eman\_internal\bin" -f "bv*[height<=360]+ba/b" --merge-output-format mp4 `
+            -o dltest.%(ext)s "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+          Get-ChildItem dltest.* | Format-Table Name, Length
+
+      - name: Installer
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=1.0.${{ github.run_number }}" installer.iss
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: windows/out/Eman-Setup.exe
+
+  release:
+    needs: [android, windows]
+    # نسخة الأندرويد تنزل حتى لو نسخة الويندوز فشلت
+    if: always() && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" Eman.apk --title "إيمان $TAG" --notes "نسخة جديدة من تطبيق إيمان" --latest
+          FILES="dist/android/Eman.apk"
+          [ -f dist/windows/Eman-Setup.exe ] && FILES="$FILES dist/windows/Eman-Setup.exe"
+          gh release create "$TAG" $FILES --repo "${{ github.repository }}" \
+            --title "إيمان $TAG" --notes "نسخة جديدة من تطبيق إيمان (أندرويد وويندوز)" --latest
