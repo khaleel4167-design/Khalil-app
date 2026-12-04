@@ -88,13 +88,34 @@ def gui(smoke: str | None = None) -> int:
     win = webview.create_window(
         "إيمان", url=str(gui_dir() / "index.html"), js_api=api,
         width=1180, height=820, min_size=(920, 660), background_color="#FBF7F0", text_select=True)
-    api.window = win
+    api._window = win
 
     def on_start():
         if smoke:
             import time
-            time.sleep(8)
-            Path(smoke).write_text("GUI OK", encoding="utf-8")
+            booted, today = False, ""
+            for _ in range(60):
+                time.sleep(1)
+                try:
+                    booted = bool(win.evaluate_js("window.__booted === true"))
+                    today = win.evaluate_js("document.querySelector('#today').textContent") or ""
+                except Exception:  # noqa: BLE001
+                    pass
+                if booted:
+                    break
+            preview = ""
+            try:
+                win.evaluate_js("document.querySelector('[data-tab=lock]').click()")
+                for _ in range(30):
+                    time.sleep(1)
+                    preview = win.evaluate_js("(document.querySelector('#preview').src || '').slice(0, 30)") or ""
+                    if preview.startswith("data:image"):
+                        break
+            except Exception:  # noqa: BLE001
+                pass
+            ok = booted and preview.startswith("data:image")
+            Path(smoke).write_text(f"booted={booted}\ntoday={today}\npreview={preview}\n" +
+                                   ("GUI OK" if ok else "GUI FAILED"), encoding="utf-8")
             win.destroy()
 
     webview.start(on_start, gui="edgechromium", http_server=True, private_mode=False,

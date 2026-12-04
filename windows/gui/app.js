@@ -29,8 +29,13 @@ $$(".tab").forEach((b) => b.addEventListener("click", () => {
 function resetDl() {
   ["#dl-loading", "#dl-error", "#dl-choose", "#dl-progress", "#dl-done"].forEach((i) => show(i, false));
 }
+function ready() {
+  if (api) return true;
+  toast("التطبيق لسه يجهز، ثواني وجربي مرة ثانية");
+  return false;
+}
 async function doFetch(text) {
-  if (!text || !text.trim()) return;
+  if (!text || !text.trim() || !ready()) return;
   resetDl(); show("#dl-hint", false); show("#dl-loading");
   const r = await api.fetch(text);
   show("#dl-loading", false);
@@ -110,6 +115,7 @@ $("#open").addEventListener("click", () => lastFile && api.open_file(lastFile));
 $("#folder").addEventListener("click", () => lastFile && api.show_in_folder(lastFile));
 $("#again").addEventListener("click", () => { resetDl(); show("#dl-hint"); $("#url").value = ""; $("#url").focus(); });
 $("#update").addEventListener("click", async () => {
+  if (!ready()) return;
   $("#engine").textContent = "جاري التحديث…";
   $("#engine").textContent = await api.update_engine();
 });
@@ -121,9 +127,11 @@ function refreshPreview() {
   pvTimer = setTimeout(async () => {
     const seq = ++pvSeq;
     show("#pv-wait");
+    if (!api) return;
     const src = await api.preview(S);
     if (seq !== pvSeq) return;
     $("#preview").src = src;
+    $("#preview").hidden = false;
     show("#pv-wait", false);
   }, 120);
 }
@@ -222,5 +230,18 @@ async function boot() {
   api.engine_version().then((v) => ($("#engine").textContent = "الإصدار " + v));
 }
 
-window.addEventListener("pywebviewready", () => { api = window.pywebview.api; boot(); });
-if (window.MOCK_API) { api = window.MOCK_API; boot(); }
+// نبدأ أول ما يجهز الربط مع الكود (حتى لو جهز قبل ما يتحمّل هذا الملف)
+let booting = false;
+function tryBoot() {
+  if (booting) return;
+  const a = window.MOCK_API || (window.pywebview && window.pywebview.api);
+  if (!a || typeof a.init !== "function") return;
+  booting = true; api = a;
+  boot().then(() => (window.__booted = true)).catch((e) => {
+    booting = false;
+    toast("صار خطأ في تشغيل التطبيق: " + e, 8000);
+  });
+}
+window.addEventListener("pywebviewready", tryBoot);
+tryBoot();
+const bootPoll = setInterval(() => (window.__booted ? clearInterval(bootPoll) : tryBoot()), 300);

@@ -24,15 +24,15 @@ def _style_from(d: dict) -> Style:
 
 class Api:
     def __init__(self):
-        self.window = None
+        self._window = None
         self._dl: downloader.Download | None = None
         self._busy = threading.Lock()
 
     # ---------- مساعد
     def _js(self, fn: str, payload):
-        if self.window:
+        if self._window:
             try:
-                self.window.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
+                self._window.evaluate_js(f"{fn}({json.dumps(payload, ensure_ascii=False)})")
             except Exception:
                 pass
 
@@ -74,7 +74,7 @@ class Api:
 
     def pick_photo(self):
         import webview  # noqa: PLC0415
-        res = self.window.create_file_dialog(
+        res = self._window.create_file_dialog(
             webview.OPEN_DIALOG, allow_multiple=False,
             file_types=("Images (*.jpg;*.jpeg;*.png;*.bmp;*.webp)", "All files (*.*)"))
         if not res:

@@ -104,12 +104,9 @@ jobs:
         run: |
           $p = Start-Process dist/Eman/Eman.exe -ArgumentList '--smoke', "$PWD\smoke.txt" -PassThru
           if (-not $p.WaitForExit(90000)) { $p.Kill() }
-          if (Test-Path smoke.txt) { Get-Content smoke.txt }
-          else {
-            Write-Host "window did not open"
-            Get-Content "$env:LOCALAPPDATA\Eman\eman.log" -ErrorAction SilentlyContinue
-            exit 1
-          }
+          if (Test-Path smoke.txt) { Get-Content smoke.txt } else { Write-Host "window did not open" }
+          Get-Content "$env:LOCALAPPDATA\Eman\eman.log" -ErrorAction SilentlyContinue
+          if (-not (Select-String -Path smoke.txt -Pattern 'GUI OK' -Quiet -ErrorAction SilentlyContinue)) { exit 1 }
 
       - name: Download test (YouTube may block cloud servers)
         continue-on-error: true
