@@ -117,7 +117,7 @@ jobs:
           Start-Process dist/Eman/Eman.exe -ArgumentList '--dltest', 'https://www.youtube.com/watch?v=LXb3EKWsInQ', "$PWD\dltest.txt" -Wait
           Get-Content dltest.txt
           # يوتيوب يحظر سيرفرات GitHub، فنجرّب مسار التحميل كامل على موقع ثاني
-          Start-Process dist/Eman/Eman.exe -ArgumentList '--dltest', 'https://vimeo.com/76979871', "$PWD\dltest2.txt" -Wait
+          Start-Process dist/Eman/Eman.exe -ArgumentList '--dltest', 'https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4', "$PWD\dltest2.txt" -Wait
           Get-Content dltest2.txt
           Get-ChildItem "$([Environment]::GetFolderPath('MyVideos'))\Eman" -ErrorAction SilentlyContinue | Format-Table Name, Length
 
